@@ -1,20 +1,20 @@
-FROM ubuntu:18.04
-
-RUN apt-get update && \
-    apt-get -y upgrade && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -yq libpq-dev gcc python3.8 python3-pip && \
-    apt-get clean
+FROM python:3.11-slim
 
 WORKDIR /sample-app
 
-COPY . /sample-app/
+COPY requirements.txt requirements-server.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-server.txt
 
-RUN pip3 install -r requirements.txt && \
-    pip3 install -r requirements-server.txt
+COPY . .
 
-ENV LC_ALL="C.UTF-8"
-ENV LANG="C.UTF-8"
+RUN useradd --create-home app && chown -R app /sample-app
+USER app
 
-EXPOSE 8000/tcp
+ARG APP_VERSION=dev
+ENV APP_VERSION=${APP_VERSION} \
+    FLASK_APP=bootstrap.py \
+    PORT=3000
 
-CMD ["/bin/sh", "-c", "flask db upgrade && gunicorn app:app -b 0.0.0.0:8000"]
+EXPOSE 3000
+
+CMD ["/bin/sh", "-c", "flask db upgrade && python seed.py && exec gunicorn app:app -b 0.0.0.0:${PORT}"]

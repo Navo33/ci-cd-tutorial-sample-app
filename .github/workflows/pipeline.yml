@@ -1,0 +1,130 @@
+name: Build, Test and Release Pipeline
+
+on:
+  push:
+    branches: [dev, staging, master, 'feature/**']
+  pull_request:
+    branches: [dev, staging, master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/feature/') }}
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  trigger:
+    name: "1. Trigger · record what started this run"
+    runs-on: ubuntu-latest
+    outputs:
+      image_base: ${{ steps.image.outputs.image_base }}
+      image: ${{ steps.image.outputs.image }}
+    steps:
+      - name: "Log event, branch and commit"
+        run: echo "${{ github.event_name }} on ${{ github.ref_name }} at ${{ github.sha }}"
+      - name: "Compute the image name (lowercase, tagged with the commit SHA)"
+        id: image
+        run: |
+          BASE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "image_base=${BASE}" >> "$GITHUB_OUTPUT"
+          echo "image=${BASE}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+  lint:
+    name: "2. Lint · flake8"
+    needs: trigger
+    if: github.event_name == 'pull_request' || github.ref_name != 'master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: "Install flake8"
+        run: pip install flake8
+      - name: "Fail on syntax errors and undefined names"
+        run: flake8 . --exclude venv,migrations --count --select=E9,F63,F7,F82 --show-source --statistics
+      - name: "Report style warnings (non-blocking)"
+        run: flake8 . --exclude venv,migrations --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+
+  unit-tests:
+    name: "2. Unit tests · unittest"
+    needs: trigger
+    if: github.event_name == 'pull_request' || github.ref_name != 'master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: "Install dependencies"
+        run: pip install -r requirements.txt
+      - name: "Run unit tests"
+        run: python -m unittest discover -s tests -v
+
+  build-image:
+    name: "3. Build · Docker image"
+    needs: [trigger, lint, unit-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: "Build the image with this commit's SHA baked in"
+        run: docker build --build-arg APP_VERSION="$GITHUB_SHA" -t "${{ needs.trigger.outputs.image }}" .
+      - name: "Save the image for publishing (staging only)"
+        if: github.event_name == 'push' && github.ref_name == 'staging'
+        run: docker save "${{ needs.trigger.outputs.image }}" | gzip > image.tar.gz
+      - name: "Upload the image to the next stage"
+        if: github.event_name == 'push' && github.ref_name == 'staging'
+        uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 1
+
+  publish-image:
+    name: "4. Publish · push the image to GHCR"
+    needs: [trigger, build-image]
+    if: github.event_name == 'push' && github.ref_name == 'staging'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+      - name: "Load and push exactly the image built in stage 3"
+        run: |
+          gunzip -c image.tar.gz | docker load
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "${{ needs.trigger.outputs.image }}"
+
+  deploy-staging:
+    name: "5-8. Staging"
+    needs: [trigger, publish-image]
+    uses: ./.github/workflows/deploy-staging.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      image: ${{ needs.trigger.outputs.image }}
+      image_base: ${{ needs.trigger.outputs.image_base }}
+
+  release-production:
+    name: "9. Production"
+    needs: trigger
+    if: github.event_name == 'push' && github.ref_name == 'master'
+    uses: ./.github/workflows/release-production.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      image_base: ${{ needs.trigger.outputs.image_base }}
