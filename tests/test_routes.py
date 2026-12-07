@@ -56,6 +56,31 @@ class BasicTests(unittest.TestCase):
         self.assertTrue('today_special' in body)
         self.assertEqual(body['today_special'], test_name)
 
+    def test_add_menu_item_success(self):
+        response = self.app.post(
+            '/menu',
+            data=json.dumps({'name': 'Spicy Chicken Kottu'}),
+            content_type='application/json'
+        )
+        self.assertEqual(response.status_code, 201)
+        body = json.loads(response.data)
+        self.assertEqual(body['name'], 'Spicy Chicken Kottu')
+
+        # Verify GET /menu now returns the newly created item
+        get_response = self.app.get('/menu')
+        self.assertEqual(get_response.status_code, 200)
+        get_body = json.loads(get_response.data)
+        self.assertEqual(get_body['today_special'], 'Spicy Chicken Kottu')
+
+    def test_add_menu_item_validation_error(self):
+        response = self.app.post(
+            '/menu',
+            data=json.dumps({'name': '   '}),
+            content_type='application/json'
+        )
+        self.assertEqual(response.status_code, 400)
+        body = json.loads(response.data)
+        self.assertIn('error', body)
 
 if __name__ == "__main__":
     unittest.main()
