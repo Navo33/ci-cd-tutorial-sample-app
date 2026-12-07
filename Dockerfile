@@ -17,4 +17,4 @@ ENV APP_VERSION=${APP_VERSION} \
 
 EXPOSE 3000
 
-CMD ["/bin/sh", "-c", "flask db upgrade && exec gunicorn app:app -b 0.0.0.0:${PORT}"]
+CMD ["/bin/sh", "-c", "flask db upgrade && python seed.py && exec gunicorn app:app -b 0.0.0.0:${PORT}"]
