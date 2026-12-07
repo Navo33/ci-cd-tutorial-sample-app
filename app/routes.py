@@ -2,6 +2,9 @@ from flask import json, jsonify
 from app import app
 from app import db
 from app.models import Menu
+from sqlalchemy import text
+import os
+from datetime import datetime, timezone
 
 @app.route('/')
 def home():
@@ -17,3 +20,19 @@ def menu():
         body = { "error": "Sorry, the service is not available today." }
         status = 404
     return jsonify(body), status
+
+@app.get("/health")
+def health():
+    try:
+        db.session.execute(text("SELECT 1"))
+        return jsonify({
+            "status": "ok",
+            "database": "connected",
+            "environment": os.environ.get("FLASK_ENV", "development"),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }), 200
+    except Exception as exc:
+        return jsonify({
+            "status": "error",
+            "database": str(exc),
+        }), 503
