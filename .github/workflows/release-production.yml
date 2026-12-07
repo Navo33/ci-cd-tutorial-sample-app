@@ -1,0 +1,53 @@
+name: Release to production
+
+on:
+  workflow_call:
+    inputs:
+      image_base:
+        description: "GHCR image name without the tag"
+        required: true
+        type: string
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  release-production:
+    name: "9. Release · promote the staging-tested image to production"
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: "Find the staging commit this merge brought in"
+        id: source
+        run: |
+          if git rev-parse -q --verify HEAD^2 >/dev/null; then
+            SHA=$(git rev-parse HEAD^2)
+            echo "Merge commit: releasing the staging commit ${SHA}"
+          else
+            SHA=$GITHUB_SHA
+            echo "::warning::Not a merge commit; looking for staging-passed-${SHA}"
+          fi
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: "Retag the staging-passed image as release-<sha> (no rebuild)"
+        env:
+          BASE: ${{ inputs.image_base }}
+          SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login "$REGISTRY" -u "${{ github.actor }}" --password-stdin
+          if ! docker buildx imagetools inspect "${BASE}:staging-passed-${SHA}" >/dev/null 2>&1; then
+            echo "::error::${BASE}:staging-passed-${SHA} not found. Only commits that passed staging can be released; merge staging into master with a merge commit."
+            exit 1
+          fi
+          docker buildx imagetools create -t "${BASE}:release-${SHA}" "${BASE}:staging-passed-${SHA}"
+          echo "Released \`${BASE}:release-${SHA}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: "Deploy to production (placeholder)"
+        run: echo "Production deploy out of scope - release-${{ steps.source.outputs.sha }} is ready to deploy."
