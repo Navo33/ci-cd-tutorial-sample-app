@@ -27,6 +27,7 @@ def health():
         db.session.execute(text("SELECT 1"))
         return jsonify({
             "status": "ok",
+            "version": os.environ.get("APP_VERSION", "dev"),
             "database": "connected",
             "environment": os.environ.get("FLASK_ENV", "development"),
             "timestamp": datetime.now(timezone.utc).isoformat(),

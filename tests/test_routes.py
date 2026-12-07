@@ -6,20 +6,21 @@ import json
 # Add parent directory to path for import
 sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), os.pardir))
 
-from app import app, db
-from app.models import Menu
-
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 TEST_DB = os.path.join(BASE_DIR, 'test.db')
+
+# Flask-SQLAlchemy 3 connects when the app is imported, so the test database
+# must be chosen first; otherwise drop_all() wipes the real database.
+os.environ['DATABASE_URL'] = os.environ.get('TEST_DATABASE_URL') or 'sqlite:///' + TEST_DB
+
+from app import app, db  # noqa: E402
+from app.models import Menu  # noqa: E402
 
 
 class BasicTests(unittest.TestCase):
 
     def setUp(self):
         app.config['TESTING'] = True
-        app.config['SQLALCHEMY_DATABASE_URI'] = \
-            os.environ.get('TEST_DATABASE_URL') or \
-            'sqlite:///' + TEST_DB
         self.app = app.test_client()
         self.ctx = app.app_context()
         self.ctx.push()
@@ -30,6 +31,11 @@ class BasicTests(unittest.TestCase):
         db.session.remove()
         db.drop_all()
         self.ctx.pop()
+
+    @classmethod
+    def tearDownClass(cls):
+        with app.app_context():
+            db.engine.dispose()
         if os.path.exists(TEST_DB):
             os.remove(TEST_DB)
 
@@ -39,6 +45,13 @@ class BasicTests(unittest.TestCase):
         self.assertEqual(response.mimetype, 'application/json')
         body = json.loads(response.data)
         self.assertEqual(body['status'], 'ok')
+
+    def test_health(self):
+        response = self.app.get('/health')
+        self.assertEqual(response.status_code, 200)
+        body = json.loads(response.data)
+        self.assertEqual(body['status'], 'ok')
+        self.assertIn('version', body)
 
     def test_menu_empty(self):
         response = self.app.get('/menu', follow_redirects=True)
