@@ -1,7 +1,6 @@
 import os
 import sys
 import unittest
-
 import json
 
 # Add parent directory to path for import
@@ -17,15 +16,22 @@ TEST_DB = os.path.join(BASE_DIR, 'test.db')
 class BasicTests(unittest.TestCase):
 
     def setUp(self):
+        app.config['TESTING'] = True
         app.config['SQLALCHEMY_DATABASE_URI'] = \
             os.environ.get('TEST_DATABASE_URL') or \
             'sqlite:///' + TEST_DB
         self.app = app.test_client()
+        self.ctx = app.app_context()
+        self.ctx.push()
         db.drop_all()
         db.create_all()
 
     def tearDown(self):
-        pass
+        db.session.remove()
+        db.drop_all()
+        self.ctx.pop()
+        if os.path.exists(TEST_DB):
+            os.remove(TEST_DB)
 
     def test_home(self):
         response = self.app.get('/', follow_redirects=True)
@@ -49,6 +55,7 @@ class BasicTests(unittest.TestCase):
         body = json.loads(response.data)
         self.assertTrue('today_special' in body)
         self.assertEqual(body['today_special'], test_name)
+
 
 if __name__ == "__main__":
     unittest.main()
