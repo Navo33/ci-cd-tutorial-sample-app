@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: [3.8] # Using a list so it's extensible for future use
+        python-version: ['3.11'] # Using a list so it's extensible for future use
 
     steps:
     - uses: actions/checkout@v2
